@@ -1,0 +1,45 @@
+name: Init Vault
+
+on:
+  push:
+    branches:
+      - init-vault
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Set up kubectl
+        uses: azure/k8s-set-context@v3
+        with:
+          kubeconfig: ${{ secrets.KUBE_CONFIG }}
+
+      - name: Apply Kubernetes deployment
+        run: |
+          kubectl exec -n vault -i vault-0 -- vault kv put \
+            kv/outline-sync-dev \
+            PORT="${{ secrets.PORT }}" \
+            NODE_ENV="${{ secrets.NODE_ENV }}" \
+            GH_TOKEN="${{ secrets.GH_TOKEN }}" \
+            GH_REPO_URL="${{ secrets.GH_REPO_URL }}" \
+            GH_WEBHOOK_SECRET="${{ secrets.GH_WEBHOOK_SECRET }}" \
+            OUTLINE_API_URL="${{ secrets.OUTLINE_API_URL }}" \
+            OUTLINE_USERNAME="${{ secrets.OUTLINE_USERNAME }}" \
+            OUTLINE_PASSWORD="${{ secrets.OUTLINE_PASSWORD }}" \
+            OUTLINE_ROOT_DOCUMENT_ID="${{ secrets.OUTLINE_ROOT_DOCUMENT_ID }}" \
+            MONGODB_URI="${{ secrets.MONGODB_URI }}" \
+            LOCAL_REPO_PATH="${{ secrets.LOCAL_REPO_PATH }}" \
+            S3_API_URL="${{ secrets.S3_API_URL }}" \
+            S3_API_KEY="${{ secrets.S3_API_KEY }}"
+
+          kubectl exec -n vault -i vault-0 -- vault policy write outline-sync-svc-policy - <<EOH
+          path "kv/data/outline-sync-dev" {
+            capabilities = ["read"]
+          }
+          EOH
+
+          kubectl exec -n vault -i vault-0 -- vault write auth/kubernetes/role/outline-sync-dev \
+            bound_service_account_names=outline-sync-dev-auth \
+            bound_service_account_namespaces=outline-sync \
+            policies=outline-sync-svc-policy \
+            ttl=72h
